@@ -46,6 +46,21 @@
         ],
         "sampler_stock": 18,
         "packed_day": 0,
+        "pickup_calendar": [
+          {
+            "day": 12,
+            "disabled": true
+          },
+          {
+            "day": 13
+          },
+          {
+            "day": 15
+          },
+          {
+            "day": 17
+          }
+        ],
         "soil": [
           {
             "day": 0,
@@ -128,6 +143,15 @@
               15400
             ]
           }
+        ],
+        "pickup_calendar": [
+          {
+            "day": 12,
+            "disabled": true
+          },
+          {
+            "day": 14
+          }
         ]
       }
     },
@@ -171,6 +195,14 @@
               11700,
               15400
             ]
+          }
+        ],
+        "pickup_calendar": [
+          {
+            "day": 16
+          },
+          {
+            "day": 18
           }
         ]
       }
@@ -216,6 +248,14 @@
               15400
             ]
           }
+        ],
+        "pickup_calendar": [
+          {
+            "day": 14
+          },
+          {
+            "day": 17
+          }
         ]
       }
     }
@@ -242,6 +282,8 @@
       ]
     },
     "signal": {},
-    "operation": {}
+    "operation": {
+      "pickup_day_seconds": 1000
+    }
   }
 }

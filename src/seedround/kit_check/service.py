@@ -10,6 +10,14 @@ def validate(policy):
 
 
 def available(snapshot, request):
+    """Order-time visibility gate.
+
+    Region, role, live-hold and static kit gates (prohibited parts, required
+    components, piece caps, labels, pairings) are decided at submission time.
+    All time-bound windows are deliberately NOT checked here: they are
+    re-anchored on the effective pickup day by the pickup_schedule module so a
+    postponed closure cannot smuggle an expired component into the basket.
+    """
     rules = validate(snapshot.policy)
     eligible, denials = {}, Counter()
     for key, row in snapshot.rows.items():
@@ -18,15 +26,13 @@ def available(snapshot, request):
             # Keep restricted items out of counts, scored sets and candidate evidence.
             continue
         try:
-            reason = evaluate(row, request, rules)
+            reason = evaluate(row, request, rules, check_windows=False)
         except ContractError:
             reason = 'INVALID_ELIGIBILITY_DATA'
         if reason in ('AUDIENCE_DENIED', 'UNVERIFIED_DISCLOSURE'):
             continue
         if live.get('blocked'):
             reason = 'LIVE_HOLD'
-        elif not Window(row['starts'], row['ends']).includes(request.at):
-            reason = 'OUTSIDE_VALIDITY'
         if reason is None:
             eligible[key] = row
         else:

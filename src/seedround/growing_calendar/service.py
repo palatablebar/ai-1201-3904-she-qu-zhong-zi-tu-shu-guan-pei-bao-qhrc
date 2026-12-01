@@ -3,6 +3,7 @@ from dataclasses import replace
 import math
 
 from ..model import ContractError, mapping
+from ..pickup_schedule.contracts import tick_seconds
 from .growing_calendar_rules import check, settings
 
 
@@ -10,12 +11,15 @@ def validate(body):
     return settings(mapping(body.get('operation', {}), 'operation'))
 
 
-def assess(snapshot, request, entries, route):
+def assess(snapshot, request, entries, route, pickup_at=None):
     limits = validate(snapshot.policy)
+    pickup_at = pickup_at or {}
+    tick = tick_seconds(snapshot.policy)
     accepted, reasons = [], Counter()
     for prior in entries:
         try:
-            verdict = check(prior.row, request, limits, route)
+            verdict = check(prior.row, request, limits, route,
+                            pickup_at.get(prior.key, request.at), tick)
         except ContractError:
             reasons['INVALID_OPERATION_FIELDS'] += 1
             continue

@@ -18,7 +18,7 @@ def compile_rules(settings):
                     integer(settings.get('max_pieces', 45), 'max pieces', 1, 300))
 
 
-def tally(bundle, request, limits):
+def tally(bundle, request, limits, *, check_windows=True):
     inventory = {}
     count = 0
     for raw in sequence(bundle, 'components', 45):
@@ -30,9 +30,10 @@ def tally(bundle, request, limits):
         count += quantity
         if count > limits.limit:
             return inventory, 'KIT_TOO_LARGE'
-        span = Window.parse(part.get('window', [0, 2**53-1]))
-        if not span.includes(request.at):
-            return inventory, 'COMPONENT_EXPIRED'
+        if check_windows:
+            span = Window.parse(part.get('window', [0, 2**53-1]))
+            if not span.includes(request.at):
+                return inventory, 'COMPONENT_EXPIRED'
         inventory[key] = inventory.get(key, 0) + quantity
     return inventory, None
 
@@ -64,8 +65,9 @@ def excluded_part(constraint, inventory):
     return any(part in requested for part in inventory)
 
 
-def evaluate(row, request, rules):
-    inventory, reason = tally(row['attributes'].get('components', []), request, rules)
+def evaluate(row, request, rules, *, check_windows=True):
+    inventory, reason = tally(row['attributes'].get('components', []), request, rules,
+                              check_windows=check_windows)
     if reason:
         return reason
     needed = rules.requirements.get(row['group'], frozenset()) | rules.requirements.get('all', frozenset())
@@ -78,4 +80,15 @@ def evaluate(row, request, rules):
         return 'MISSING_COMPONENT_LABEL'
     if not verify_pairings(inventory,row['attributes'].get('pairings',{})):
         return 'INCOMPLETE_COMPONENT_PAIR'
+    return None
+
+
+def window_valid(row, at):
+    """Listing-level and component-level deadlines, evaluated at one instant."""
+    if not Window(row['starts'], row['ends']).includes(at):
+        return 'OUTSIDE_VALIDITY'
+    for raw in sequence(row['attributes'].get('components', []), 'components', 45):
+        part = mapping(raw, 'component')
+        if not Window.parse(part.get('window', [0, 2**53-1])).includes(at):
+            return 'COMPONENT_EXPIRED'
     return None

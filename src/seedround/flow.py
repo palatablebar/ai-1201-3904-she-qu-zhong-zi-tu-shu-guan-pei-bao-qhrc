@@ -10,6 +10,7 @@ from .variety_basket.service import choose_with_metrics, validate as validate_di
 from .loan_manifest.contracts import RunKey, rolling_funnel
 from .loan_manifest.service import Receipts
 from .growing_calendar.service import assess, validate as validate_field
+from .pickup_schedule.service import settle as settle_pickup
 
 
 @dataclass
@@ -23,42 +24,76 @@ class Inquiry:
         return journal.observations(self.receipt.epoch,window['first_observation'],window['before'])
 
     def decide(self, stats):
-        permitted, filtered = available(self.release,self.request)
-        local = replace(self.release,rows=permitted)
-        candidates, receipt = inspect_query(local,self.request)
-        route, evidence, weights = distribution(local,self.request,candidates,stats)
-        checked, field = assess(local,self.request,evidence,route)
+        # Order-time gates: visibility, roles, live holds and static kit rules.
+        permitted, filtered = available(self.release, self.request)
+        rules = validate_gate(self.release.policy)
+
+        # Every deadline is anchored on the effective pickup day. Lots without
+        # an opening stay pending; lots that fail re-inspection are refused.
+        settled, plans, pending, pickup_refusals = settle_pickup(
+            self.release, self.request, tuple(permitted), rules)
+        filtered = dict(filtered)
+        for code, count in pending.items():
+            filtered[code] = filtered.get(code, 0) + count
+        for code, count in pickup_refusals.items():
+            filtered[code] = filtered.get(code, 0) + count
+        pickup_at = {key: plan.pickup_at for key, plan in settled.items()}
+        local = replace(self.release, rows={key: self.release.rows[key] for key in settled})
+        candidates, receipt = inspect_query(local, self.request)
+
+        # Signal decay still uses the order clock; field re-inspection uses the
+        # pickup instant resolved for each lot.
+        route, evidence, weights = distribution(local, self.request, candidates, stats)
+        checked, field = assess(local, self.request, evidence, route, pickup_at)
         for code in field:
-            filtered[code] = field[code]+filtered.get(code,0)
-        screen = choose_with_metrics(local,self.request,route,checked)
-        certificate = dict(digest=self.release.digest,at=self.request.at,search=receipt,recalled=len(candidates),
-                           route=route.lane,experiment=route.experiment,bucket=route.bucket,route_reason=route.reason)
-        return dict(screen,**certificate,filtered=filtered,signals=asdict(weights),observation_window=epoch_horizon(local,self.request.at))
+            filtered[code] = field[code] + filtered.get(code, 0)
+
+        screen = choose_with_metrics(local, self.request, route, checked)
+        offered = {item['key'] for item in screen['items']}
+        for key in offered:
+            plan = plans[key]
+            item = next(entry for entry in screen['items'] if entry['key'] == key)
+            item['pickup'] = plan.report()
+        # Only lots visible to this request may appear in any report.
+        screen['pickup_plans'] = [plans[key].report() for key in sorted(permitted) if key in plans]
+        screen['pending'] = [plans[key].report() for key in sorted(permitted)
+                             if plans[key].state == 'pending']
+        screen['rescheduled'] = [
+            plans[key].report() for key in sorted(permitted)
+            if plans[key].state == 'refused' or
+            (plans[key].state == 'ready' and plans[key].postponed_days > 0 and key not in offered)]
+        screen['pickup_refusals'] = sum(
+            1 for key in permitted if plans[key].state == 'refused')
+        certificate = dict(digest=self.release.digest, at=self.request.at, search=receipt,
+                           recalled=len(candidates), route=route.lane, experiment=route.experiment,
+                           bucket=route.bucket, route_reason=route.reason)
+        return dict(screen, **certificate, filtered=filtered, signals=asdict(weights),
+                    observation_window=epoch_horizon(local, self.request.at))
 
 
 class Desk:
     def __init__(self, root):
         directory = Path(root)
-        self.catalog = Catalog(directory/'field.db',self.compile)
+        self.catalog = Catalog(directory/'field.db', self.compile)
         self.receipts = Receipts(directory/'service.db')
 
     @staticmethod
     def compile(items, settings, previous, pending):
-        for component in [validate_signal,validate_gate,validate_display,validate_field]:
+        for component in [validate_signal, validate_gate, validate_display, validate_field]:
             component(settings)
-        return compile_index(items,settings,previous,pending)
+        return compile_index(items, settings, previous, pending)
 
     def find(self, body):
         request = Request.parse(body)
         retries = 3
         while retries:
             release = self.catalog.read()
-            key = RunKey.build(request,release)
-            query = Inquiry(request,release,key)
+            key = RunKey.build(request, release)
+            query = Inquiry(request, release, key)
             outcome = self.receipts.replay(key)
             if outcome is None:
                 finding = query.decide(query.ingest(self.receipts))
-                outcome = self.receipts.save(query.receipt,finding['route'],finding)
+                outcome = self.receipts.save(query.receipt, finding['route'], finding)
             if self.catalog.read().epoch != key.epoch:
                 retries -= 1
                 continue

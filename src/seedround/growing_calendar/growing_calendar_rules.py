@@ -96,9 +96,12 @@ def received_aslot(raw, at):
     return sorted(accepted)[:5]
 
 
-def check(row, request, rule, route):
+def check(row, request, rule, route, pickup_at=None, tick_seconds=86400):
     record = row['attributes']
-    when = request.at//86400
+    # Seed-bag re-inspection is anchored on the effective pickup instant,
+    # never on the order-submission clock.
+    pickup_at = request.at if pickup_at is None else pickup_at
+    when = pickup_at//tick_seconds
     asked = request.facets.get('qty','1')
     if not asked.isdecimal() or len(asked)>4 or int(asked)<1:
         return ItemAssessment.refuse('INVALID_LOAN_QUANTITY')
@@ -114,6 +117,7 @@ def check(row, request, rule, route):
         return ItemAssessment.refuse('CROP_ROTATION_WAIT')
     issued = packet_receipt(row,demand,allowed,viable)
     issued['pickup_days'] = received_aslot(record.get('pickup_calendar',[]),when)
+    issued['pickup_at'] = pickup_at
     packed = integer(record.get('packed_day',when),'packed day',0,when)
     if when-packed>rule.max_storage_days:
         return ItemAssessment.refuse('LOT_REQUIRES_FRESH_TEST')

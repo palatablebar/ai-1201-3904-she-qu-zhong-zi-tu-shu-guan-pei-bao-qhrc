@@ -14,6 +14,7 @@
 | M5 variety_basket | 按相关性、覆盖和截止时点重排，候选上限按品类约束 | `POST /recommend-seed` | `src/seedround/variety_basket/contracts.py` `src/seedround/variety_basket/mix.py` `src/seedround/variety_basket/service.py` | `tests/test_variety_basket.py` |
 | M6 loan_manifest | 记录决定与后续结果，按窗口查阅去重后的观测 | `GET /activity` | `src/seedround/loan_manifest/contracts.py`  `src/seedround/loan_manifest/service.py` | `tests/test_loan_manifest.py` |
 | M7 growing_calendar | 参考地温、仓储周期和借用份额核对种袋可领性 | `POST /recommend-seed` | `src/seedround/growing_calendar/contracts.py` `src/seedround/growing_calendar/growing_calendar_rules.py` | `tests/test_growing_calendar.py` |
+| M8 pickup_schedule | 按开放日排期锚定领种日，闭馆顺延重判，未排期待定、撑不住拒放改排 | `POST /recommend-seed` | `src/seedround/pickup_schedule/contracts.py` `src/seedround/pickup_schedule/service.py` | `tests/test_pickup_schedule.py` |
 
 ## 边界回归
 
@@ -26,5 +27,9 @@
 | TRAP-43 | 空查询无候选也有确定结果 | `src/seedround/garden_facets/service.py` | `tests/test_garden_facets.py::TestRetrieval::test_empty_request_distinct_from_dirty_row` |
 | TRAP-53 | 加入其他候选不改变已存在候选的信号 | `src/seedround/sowing_proximity/service.py` | `tests/test_sowing_proximity.py::TestSignal::test_candidate_invariance_in_mixed_batch` `tests/test_garden_facets.py::TestRetrieval::test_facet_mask_isolates_scores` |
 | TRAP-54 | 修改字典后下游不复用上一份索引 | `src/seedround/garden_facets/service.py` | `tests/test_garden_facets.py::TestRetrieval::test_upstream_dictionary_replacement` |
+| TRAP-61 | 只按下单当天判定，闭馆顺延后把已过期组件带进篮子 | `src/seedround/pickup_schedule/service.py` | `tests/test_pickup_schedule.py::TestPickupSettlement::test_expired_component_after_postponement` |
+| TRAP-62 | 没排开放日的预配被静默当作可领 | `src/seedround/pickup_schedule/contracts.py` | `tests/test_pickup_schedule.py::TestPickupPlanning::test_no_calendar_stays_pending_never_collectable` |
+| TRAP-63 | 闭馆顺延后沿用旧领种日，撑不住的件没有拒放改排 | `src/seedround/flow.py` | `tests/test_pickup_schedule.py::TestDeskPickupFlow::test_end_to_end_pending_and_refusal_and_postponed_offer` |
+| TRAP-64 | 规则更新后代际变化仍回放旧方案 | `src/seedround/loan_manifest/service.py` | `tests/test_pickup_schedule.py::TestDeskPickupFlow::test_rule_change_invalidates_old_generation_decision` |
 
 发布安装同一个版本的索引、信号、限制与排序策略。服务以一次读取获得内容和实时限制，每张回执记录使用的版本与激活代际。

@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from seedround.kit_check.kit import window_valid
 from seedround.kit_check.service import available, eligible_revision
 from seedround.model import Request
 from tests.fixture import Base, QUERY, SAMPLE
@@ -29,11 +30,11 @@ class TestVisibility(Base):
         self.assertEqual(available(self.view, wrong), ({}, {}))
 
     def test_explicit_end_is_exclusive(self):  # TRAP-23
-        ends = self.view.rows['first']['ends']
-        request = replace(self.request, at=ends)
-        present, reasons = available(self.view, request)
-        self.assertNotIn('first', present)
-        self.assertGreater(reasons['OUTSIDE_VALIDITY'], 0)
+        row = self.view.rows['first']
+        self.assertEqual(window_valid(row, row['ends']), 'OUTSIDE_VALIDITY')
+        self.assertIsNone(window_valid(row, row['ends'] - 1))
+        present, _ = available(self.view, replace(self.request, at=row['ends']))
+        self.assertIn('first', present)  # static gate ignores clocks; pickup recheck does not
 
     def test_revision_check_must_agree_with_current_row(self):
         self.assertIsNone(eligible_revision(self.view, self.request, 'first', 2))
